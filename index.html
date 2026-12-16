@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BrowserTrace — сбор данных браузера</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#131c31;--line:#263653;--muted:#9aa9c4;--text:#edf3ff;--accent:#75e0c1;--blue:#8eabff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 85% -10%,#20345b 0%,transparent 65%),var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,Segoe UI,Arial,sans-serif}
+main{max-width:1050px;margin:auto;padding:36px 22px 70px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:40px}.brand{font-weight:800;letter-spacing:.08em}.tag{color:var(--accent);font-size:12px;border:1px solid #316d64;border-radius:99px;padding:5px 10px}
+h1{font-size:clamp(32px,6vw,54px);line-height:1.06;letter-spacing:-.04em;margin:0 0 16px}.lead{max-width:700px;color:var(--muted);font-size:17px}.hero{padding:30px 0 26px}.actions{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 12px}
+button{border:0;border-radius:12px;padding:12px 18px;font-weight:700;cursor:pointer;background:var(--accent);color:#06251f}button.secondary{background:#1c2942;color:var(--text);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}
+.notice{color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px;margin-top:22px}.card{background:linear-gradient(160deg,#17233b,#111a2d);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}.card h2{font-size:14px;color:var(--blue);margin:0 0 12px;text-transform:uppercase;letter-spacing:.07em}.item{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #26344d}.item:last-child{border:0}.k{color:var(--muted);font-size:13px}.v{font-weight:600;text-align:right;overflow-wrap:anywhere;max-width:60%;font-size:13px}.status{margin:18px 0 0;color:var(--accent);font-weight:700}.wide{grid-column:1/-1}.mono{font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#c8d5ee;overflow-wrap:anywhere}.footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><div class="brand">◈ BROWSERTRACE</div><div class="tag">BROWSER DATA AUDIT</div></div>
+  <section class="hero">
+    <h1>Что браузер<br>рассказывает о вас?</h1>
+    <p class="lead">Демонстрационный сканер собирает технические сведения об устройстве и браузере, показывает доступные веб-странице сигналы и помогает увидеть, какие ресурсы загружены.</p>
+    <div class="actions">
+      <button id="scan">Собрать данные браузера</button>
+      <button id="export" class="secondary" disabled>Экспортировать JSON</button>
+      <button id="clear" class="secondary">Очистить результат</button>
+    </div>
+    <div class="notice">Сбор запускается только после нажатия кнопки. Данные отображаются в этом окне и не отправляются на сервер.</div>
+    <div id="status" class="status" aria-live="polite">Ожидание запуска сканирования</div>
+  </section>
+  <section id="results" class="grid" aria-live="polite">
+    <article class="card"><h2>Готово к проверке</h2><div class="k">Нажмите «Собрать данные браузера», чтобы увидеть доступные параметры.</div></article>
+  </section>
+  <div class="footer">Важно: веб-страница не получает реальный IP-адрес напрямую через стандартные API браузера. Некоторые значения могут быть скрыты настройками приватности, браузером или расширениями. Это учебная демонстрация, а не полноценный аудит всех сетевых запросов.</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let report = null;
+const safe = fn => { try { return fn(); } catch(e) { return "Недоступно"; } };
+const yesNo = v => v ? "Да" : "Нет";
+function item(k,v){return `<div class="item"><span class="k">${k}</span><span class="v">${String(v ?? "Не предоставляется")}</span></div>`}
+function card(title, rows, extra=""){return `<article class="card"><h2>${title}</h2>${rows.map(r=>item(r[0],r[1])).join("")}${extra}</article>`}
+async function collect(){
+ const n=navigator, s=screen, c=n.connection||n.mozConnection||n.webkitConnection;
+ const storage = type => safe(()=>{const x=window[type],key="__bt_test__";x.setItem(key,"1");x.removeItem(key);return "Доступно"});
+ const scripts=[...document.scripts].map(x=>x.src||"Встроенный скрипт");
+ const resources=safe(()=>performance.getEntriesByType("resource").map(x=>({url:x.name,type:x.initiatorType,transferSize:x.transferSize||null})));
+ const storageKeys=type=>safe(()=>Object.keys(window[type]));
+ const permissions={};
+ if(n.permissions?.query){
+  for(const p of ["geolocation","notifications","camera","microphone"])
+   permissions[p]=await safe(async()=> (await n.permissions.query({name:p})).state);
+ }
+ report={
+  collectedAt:new Date().toISOString(),
+  page:{url:location.href,origin:location.origin,referrer:document.referrer||"Пусто",title:document.title,protocol:location.protocol},
+  browser:{userAgent:n.userAgent,platform:n.userAgentData?.platform||n.platform,vendor:n.vendor,language:n.language,languages:n.languages,online:n.onLine,cookiesEnabled:n.cookieEnabled,doNotTrack:n.doNotTrack||"Не задано"},
+  device:{screen:`${s.width}×${s.height}`,availableScreen:`${s.availWidth}×${s.availHeight}`,viewport:`${innerWidth}×${innerHeight}`,pixelRatio:devicePixelRatio,colorDepth:s.colorDepth,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,timezoneOffsetMinutes:new Date().getTimezoneOffset(),hardwareConcurrency:n.hardwareConcurrency||"Скрыто",deviceMemoryGB:n.deviceMemory||"Скрыто",maxTouchPoints:n.maxTouchPoints||0,touchSupport:"ontouchstart" in window},
+  network:c?{effectiveType:c.effectiveType||null,downlinkMbps:c.downlink||null,rttMs:c.rtt||null,saveData:c.saveData??null}:"Network Information API не поддерживается",
+  browserStorage:{localStorage:storage("localStorage"),sessionStorage:storage("sessionStorage"),localStorageKeyNames:storageKeys("localStorage"),sessionStorageKeyNames:storageKeys("sessionStorage")},
+  permissions,
+  pageResources:{scripts,resourceCount:Array.isArray(resources)?resources.length:0,resources:Array.isArray(resources)?resources:[]}
+ };
+ const cards=[
+ card("Браузер", [["User-Agent",report.browser.userAgent],["Платформа",report.browser.platform],["Браузер / vendor",report.browser.vendor],["Язык",report.browser.language],["Другие языки",(report.browser.languages||[]).join(", ")],["Cookies включены",yesNo(report.browser.cookiesEnabled)],["Do Not Track",report.browser.doNotTrack]]),
+ card("Устройство и экран", [["Разрешение экрана",report.device.screen],["Рабочая область",report.device.availableScreen],["Размер окна",report.device.viewport],["Pixel ratio",report.device.pixelRatio],["Часовой пояс",report.device.timezone],["Потоки CPU",report.device.hardwareConcurrency],["Память устройства, GB",report.device.deviceMemoryGB],["Сенсорные точки",report.device.maxTouchPoints]]),
+ card("Сеть и хранилища", [["Онлайн",yesNo(report.browser.online)],["Тип соединения",report.network.effectiveType||report.network],["Downlink, Mbps",report.network.downlinkMbps],["RTT, ms",report.network.rttMs],["localStorage",report.browserStorage.localStorage],["sessionStorage",report.browserStorage.sessionStorage],["Ключи localStorage",(report.browserStorage.localStorageKeyNames||[]).join(", ")||"Нет"]]),
+ card("Разрешения браузера", Object.entries(permissions).map(([k,v])=>[k,v])),
+ card("Страница и загрузки", [["URL",report.page.url],["Источник перехода",report.page.referrer],["Скриптов на странице",scripts.length],["Загруженных ресурсов",report.pageResources.resourceCount]], `<div class="mono" style="margin-top:10px">${scripts.map(x=>x.replaceAll("&","&amp;").replaceAll("<","&lt;")).join("<br>")}</div>`),
+ card("Параметры сбора", [["Время",report.collectedAt],["IP-адрес", "Не доступен через обычный browser API"],["Отправка данных", "Не выполняется"],["Хранение", "Только в памяти этой вкладки"]])
+ ];
+ $("results").innerHTML=cards.join("");
+ $("status").textContent="Сбор завершён · "+Object.keys(report).length+" групп параметров";
+ $("export").disabled=false;
+}
+$("scan").addEventListener("click",()=>collect().catch(e=>{$("status").textContent="Ошибка: "+e.message}));
+$("export").addEventListener("click",()=>{if(!report)return;const a=document.createElement("a"),u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));a.href=u;a.download="browsertrace-report.json";a.click();URL.revokeObjectURL(u)});
+$("clear").addEventListener("click",()=>{report=null;$("results").innerHTML='<article class="card"><h2>Готово к проверке</h2><div class="k">Результаты очищены. Нажмите кнопку сбора, чтобы начать заново.</div></article>';$("status").textContent="Ожидание запуска сканирования";$("export").disabled=true});
+</script>
+</body></html>
